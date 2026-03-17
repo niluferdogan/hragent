@@ -1,0 +1,10 @@
+{
+  "resourceGroup": "rg-",
+  "cognitiveServicesAccount": "oai-",
+  "searchService": "srch-",
+  "storageAccount": "st",
+  "containerApp": "ca-",
+  "containerAppsEnvironment": "cae-",
+  "logAnalyticsWorkspace": "log-",
+  "containerRegistry": "cr"
+}
