@@ -14,16 +14,11 @@ class AgentResponse:
     content: str
     agent_name: str
     sources: list[str] = field(default_factory=list)
-    confidence: float = 0.0
     metadata: dict = field(default_factory=dict)
 
 
 class BaseAgent(ABC):
-    """Abstract base class for all HR agents.
-
-    All sub-agents (Policy, Benefits, Onboarding, Leave) must
-    implement this interface to participate in the orchestration.
-    """
+    """Abstract base class that all agents must implement."""
 
     def __init__(self, name: str, description: str, system_prompt: str):
         self.name = name
@@ -33,23 +28,8 @@ class BaseAgent(ABC):
 
     @abstractmethod
     async def process(self, query: str, context: dict | None = None) -> AgentResponse:
-        """Process a user query and return a structured response.
-
-        Args:
-            query: The user's question or request.
-            context: Optional conversation context or metadata.
-
-        Returns:
-            AgentResponse with the answer, sources, and confidence.
-        """
+        """Process a user query and return a response."""
         ...
-
-    def get_tool_definitions(self) -> list[dict]:
-        """Return OpenAI function/tool definitions this agent supports.
-
-        Override in subclasses to expose agent-specific tools.
-        """
-        return []
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__} name='{self.name}'>"

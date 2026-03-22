@@ -1,156 +1,107 @@
-# 🧑‍💼 HR Agent for Copilot Studio
+# 🧑‍💼 HR Agent — Copilot Studio
 
-An enterprise-grade HR Agent built programmatically with Python, designed to integrate with **Microsoft Copilot Studio** and **Azure AI Foundry**. Features agent-to-agent orchestration, RAG with Azure AI Search, and unstructured document processing.
+Python ile geliştirilmiş İK Agent'ı. **Copilot Studio** veya **Azure AI Foundry** ile entegre çalışır.
 
-## Architecture
+## Mimari
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                   Copilot Studio / Foundry              │
-│                    (Client Application)                  │
-└─────────────────┬───────────────────────────────────────┘
-                  │  HTTP / API
-┌─────────────────▼───────────────────────────────────────┐
-│              FastAPI Gateway (Azure Container Apps)       │
-│                    /api/chat                              │
-└─────────────────┬───────────────────────────────────────┘
-                  │
-┌─────────────────▼───────────────────────────────────────┐
-│              HR Orchestrator Agent                        │
-│   Routes queries to specialized sub-agents               │
-├──────────┬──────────┬──────────┬────────────────────────┤
-│ Policy   │ Benefits │ Onboard  │ Leave                   │
-│ Agent    │ Agent    │ Agent    │ Agent                   │
-└──────────┴──────────┴──────────┴────────────────────────┘
-       │                    │
-       ▼                    ▼
-┌──────────────┐   ┌──────────────────┐
-│ Azure AI     │   │ Azure Blob       │
-│ Search (RAG) │   │ Storage (Docs)   │
-└──────────────┘   └──────────────────┘
+┌─────────────────────────────────────────────┐
+│         Copilot Studio / Client App         │
+└──────────────────┬──────────────────────────┘
+                   │ POST /api/chat
+┌──────────────────▼──────────────────────────┐
+│          FastAPI  (Container Apps)           │
+└──────────────────┬──────────────────────────┘
+                   │
+┌──────────────────▼──────────────────────────┐
+│          🤖 Orchestrator Agent              │
+│     (LLM ile intent sınıflandırma)          │
+├─────────────────┬───────────────────────────┤
+│                 │                           │
+▼                 ▼                           │
+┌──────────┐  ┌──────────────┐               │
+│ 📚 HR    │  │ 🏖️ Leave     │               │
+│ Knowledge│  │    Agent     │               │
+│  Agent   │  │              │               │
+└────┬─────┘  └──────┬───────┘               │
+     │               │                       │
+     ▼               ▼                       │
+┌──────────┐  ┌──────────────┐               │
+│ Azure AI │  │  Microsoft   │               │
+│ Search   │  │  Dataverse   │               │
+│ (RAG)    │  │  (İzin CRUD) │               │
+└────┬─────┘  └──────────────┘               │
+     │                                       │
+     ▼                                       │
+┌──────────┐                                 │
+│ Azure    │                                 │
+│ Blob     │                                 │
+│ Storage  │                                 │
+│ (PDF/    │                                 │
+│  Word)   │                                 │
+└──────────┘                                 │
 ```
 
-## Features
+## Özellikler
 
-| Feature | Description |
-|---------|-------------|
-| **Agent-to-Agent** | Orchestrator routes to Policy, Benefits, Onboarding, and Leave agents |
-| **RAG w/ AI Search** | Retrieval-augmented generation using Azure AI Search vector index |
-| **Unstructured Docs** | Process Word (.docx) and PDF files from Azure Blob Storage |
-| **Client App** | REST API compatible with Copilot Studio custom connectors |
-| **Git Repo** | Full CI/CD with GitHub Actions, Bicep IaC, and azd support |
+| Özellik | Açıklama |
+|---------|----------|
+| **Agent-to-Agent** | Orchestrator → HR Knowledge + Leave Agent |
+| **RAG** | Azure AI Search ile Employee Handbook üzerinden arama |
+| **Unstructured Docs** | Blob Storage'dan PDF/Word okuma ve indeksleme |
+| **İzin Yönetimi** | Dataverse üzerinden izin talebi, bakiye, geçmiş |
+| **Client App** | Copilot Studio custom connector uyumlu REST API |
 
-## Prerequisites
+## Gereksinimler
 
 - Python 3.11+
-- [Azure Developer CLI (azd)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd)
-- Azure subscription with access to:
-  - Azure OpenAI (gpt-4.1 or gpt-4o)
-  - Azure AI Search
-  - Azure Blob Storage
-  - Azure Container Apps
+- Azure aboneliği (OpenAI, AI Search, Blob Storage)
+- Microsoft Dataverse ortamı (izin yönetimi için)
 
-## Quick Start
+## Hızlı Başlangıç
 
-### 1. Clone and configure
 ```bash
-azd init
-azd auth login
-```
-
-### 2. Set up Python environment
-```bash
-python -m venv .venv
-source .venv/bin/activate  # macOS/Linux
+# 1. Ortam kur
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
 
-### 3. Configure environment
-```bash
-cp .env.sample .env
-# Edit .env with your Azure resource endpoints
-```
+# 2. Environment variables ayarla
+cp .env.sample .env   # .env dosyasını düzenle
 
-### 4. Index HR documents
-```bash
+# 3. Dokümanları indeksle
 python -m src.indexer.index_documents
-```
 
-### 5. Run locally
-```bash
+# 4. Lokal çalıştır
 uvicorn src.api.main:app --reload --port 8000
-```
 
-### 6. Deploy to Azure
-```bash
+# 5. Azure'a deploy
 azd up
 ```
 
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `AZURE_OPENAI_ENDPOINT` | Azure OpenAI service endpoint |
-| `AZURE_OPENAI_DEPLOYMENT` | Model deployment name (e.g., gpt-4.1) |
-| `AZURE_OPENAI_API_VERSION` | API version (e.g., 2024-12-01-preview) |
-| `AZURE_SEARCH_ENDPOINT` | Azure AI Search endpoint |
-| `AZURE_SEARCH_INDEX_NAME` | Search index name for HR documents |
-| `AZURE_STORAGE_ACCOUNT_URL` | Blob Storage account URL |
-| `AZURE_STORAGE_CONTAINER` | Blob container for HR documents |
-
-## Project Structure
+## Proje Yapısı
 
 ```
 hragent/
-├── .github/
-│   ├── copilot-instructions.md
-│   └── workflows/
-│       └── ci.yml
-├── infra/
-│   ├── main.bicep
-│   ├── main.parameters.json
-│   └── modules/
-│       ├── openai.bicep
-│       ├── search.bicep
-│       ├── storage.bicep
-│       └── container-app.bicep
 ├── src/
 │   ├── agents/
-│   │   ├── __init__.py
-│   │   ├── base_agent.py
-│   │   ├── orchestrator.py
-│   │   ├── policy_agent.py
-│   │   ├── benefits_agent.py
-│   │   ├── onboarding_agent.py
-│   │   └── leave_agent.py
+│   │   ├── base_agent.py          # Abstract base class
+│   │   ├── orchestrator.py        # Ana agent (routing)
+│   │   ├── hr_knowledge_agent.py  # RAG — Employee Handbook
+│   │   └── leave_agent.py         # İzin yönetimi — Dataverse
 │   ├── tools/
-│   │   ├── __init__.py
-│   │   ├── search_tool.py
-│   │   └── document_tool.py
+│   │   ├── search_tool.py         # Azure AI Search
+│   │   ├── document_tool.py       # Blob Storage PDF/Word
+│   │   └── dataverse_tool.py      # Dataverse Web API
 │   ├── indexer/
-│   │   ├── __init__.py
-│   │   ├── index_documents.py
-│   │   └── document_processor.py
+│   │   ├── document_processor.py  # Chunk + kategorileme
+│   │   └── index_documents.py     # İndeksleme pipeline
 │   ├── api/
-│   │   ├── __init__.py
-│   │   ├── main.py
-│   │   └── models.py
-│   └── config.py
-├── data/
-│   └── sample/
-│       ├── hr_policy.pdf
-│       └── benefits_guide.docx
-├── tests/
-│   ├── __init__.py
-│   ├── test_orchestrator.py
-│   └── test_tools.py
-├── .env.sample
-├── .gitignore
-├── azure.yaml
-├── Dockerfile
-├── requirements.txt
-└── README.md
+│   │   ├── main.py                # FastAPI endpoints
+│   │   └── models.py              # Request/response
+│   └── config.py                  # Settings
+├── infra/                         # Bicep IaC
+├── tests/                         # Unit tests
+├── data/sample/                   # Örnek dokümanlar
+├── azure.yaml                     # azd config
+└── Dockerfile
 ```
-
-## License
-MIT

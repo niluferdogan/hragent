@@ -1,14 +1,11 @@
-"""FastAPI application - REST API for the HR Agent.
+"""FastAPI - HR Agent REST API.
 
-This API serves as the integration point for:
-- Microsoft Copilot Studio (via custom connector / HTTP action)
-- Azure AI Foundry (via hosted agent endpoint)
-- Direct client applications
+Copilot Studio custom connector veya doğrudan client'lar için.
 
 Endpoints:
-- POST /api/chat - Main chat endpoint for HR queries
-- GET  /api/health - Health check
-- POST /api/index - Trigger document re-indexing
+- POST /api/chat   → Ana chat endpoint
+- GET  /api/health → Health check
+- POST /api/index  → Doküman indeksleme tetikle
 """
 
 import uuid
@@ -19,42 +16,34 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.agents.orchestrator import OrchestratorAgent
-from src.api.models import (
-    ChatRequest,
-    ChatResponse,
-    HealthResponse,
-    ErrorResponse,
-)
+from src.api.models import ChatRequest, ChatResponse, HealthResponse
 
 logger = structlog.get_logger()
 
-# Global orchestrator instance
 orchestrator: OrchestratorAgent | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application startup and shutdown lifecycle."""
     global orchestrator
     logger.info("Starting HR Agent API...")
     orchestrator = OrchestratorAgent()
     yield
-    logger.info("Shutting down HR Agent API...")
+    logger.info("Shutting down...")
     if orchestrator:
         await orchestrator.close()
 
 
 app = FastAPI(
     title="HR Agent API",
-    description="Enterprise HR Agent with agent-to-agent orchestration and RAG",
+    description="İK Agent — Copilot Studio entegrasyonu",
     version="1.0.0",
     lifespan=lifespan,
 )
 
-# CORS middleware for Copilot Studio / Foundry integration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict in production
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -63,83 +52,41 @@ app.add_middleware(
 
 @app.get("/api/health", response_model=HealthResponse)
 async def health_check():
-    """Health check endpoint for container orchestration."""
     return HealthResponse()
 
 
-@app.post(
-    "/api/chat",
-    response_model=ChatResponse,
-    responses={500: {"model": ErrorResponse}},
-)
+@app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
-    """Process an HR query through the orchestrator agent.
-
-    This endpoint is designed to be called from:
-    - Copilot Studio custom connector (HTTP action)
-    - Azure AI Foundry hosted agent
-    - Any REST client
-
-    The orchestrator will:
-    1. Classify the query intent
-    2. Route to the appropriate sub-agent (Policy, Benefits, Onboarding, Leave)
-    3. Perform RAG search on relevant HR documents
-    4. Return a cited answer
-    """
+    """Ana chat endpoint — Orchestrator'a yönlendirir."""
     if not orchestrator:
-        raise HTTPException(status_code=503, detail="Agent not initialized")
+        raise HTTPException(status_code=503, detail="Agent hazır değil")
 
     try:
-        logger.info(
-            "Received chat request",
-            user=request.user_id,
-            conversation=request.conversation_id,
-        )
-
         context = {
             "conversation_id": request.conversation_id or str(uuid.uuid4()),
-            "user_id": request.user_id,
-            "metadata": request.metadata or {},
+            "user_email": request.user_email or "",
         }
 
-        result = await orchestrator.process(
-            query=request.message,
-            context=context,
-        )
+        result = await orchestrator.process(query=request.message, context=context)
 
         return ChatResponse(
             message=result.content,
             agent=result.agent_name,
             sources=result.sources,
-            confidence=result.confidence,
             conversation_id=context["conversation_id"],
         )
-
     except Exception as e:
-        logger.error("Chat request failed", error=str(e))
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to process query: {str(e)}",
-        )
+        logger.error("Chat failed", error=str(e))
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/index")
 async def trigger_indexing():
-    """Trigger re-indexing of HR documents from Blob Storage.
-
-    This runs the document processing pipeline:
-    1. List documents in Blob Storage
-    2. Extract text from PDF/Word files
-    3. Chunk and index into Azure AI Search
-    """
+    """Blob Storage'daki dokümanları AI Search'e indeksle."""
     try:
         from src.indexer.index_documents import index_documents
-
         await index_documents()
-        return {"status": "success", "message": "Indexing completed"}
+        return {"status": "success", "message": "İndeksleme tamamlandı"}
     except Exception as e:
         logger.error("Indexing failed", error=str(e))
-        raise HTTPException(
-            status_code=500,
-            detail=f"Indexing failed: {str(e)}",
-        )
+        raise HTTPException(status_code=500, detail=str(e))

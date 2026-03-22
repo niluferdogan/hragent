@@ -1,42 +1,117 @@
-"""Leave Agent - Handles PTO, sick leave, and time-off questions."""
+"""Leave Agent - İzin yönetimi via Dataverse.
 
+Çalışanların izin talebi oluşturmasını, mevcut izinlerini
+sorgulamasını ve izin bakiyelerini görmesini sağlar.
+Veri kaynağı: Microsoft Dataverse.
+"""
+
+import json
 from openai import AsyncAzureOpenAI
 from azure.identity.aio import DefaultAzureCredential, get_bearer_token_provider
 
 from src.agents.base_agent import BaseAgent, AgentResponse
-from src.tools.search_tool import SearchTool
+from src.tools.dataverse_tool import DataverseTool
 from src.config import get_settings
 
-LEAVE_SYSTEM_PROMPT = """You are an HR Leave Agent specializing in paid time off (PTO),
-sick leave, parental leave, vacation requests, and all time-off policies.
+SYSTEM_PROMPT = """Sen bir İzin Yönetim Asistanısın. Çalışanların izin taleplerini yönetiyorsun.
 
-Guidelines:
-- Provide specific leave balances, accrual rates, and policies when available
-- Explain the request/approval process clearly
-- Include information about blackout dates or restrictions if applicable
-- Reference the specific leave policy document
-- For FMLA or other legal leave types, recommend consulting HR directly
+Yapabileceklerin:
+1. **İzin bakiyesi sorgulama** - Çalışanın kalan izin günlerini göster
+2. **İzin talebi oluşturma** - Yeni izin kaydı oluştur (tarih, tür, açıklama gerekli)
+3. **İzin geçmişi** - Geçmiş izinleri listele
 
-Use the retrieved context to answer the user's question accurately.
+İzin türleri: yillik (Yıllık İzin), mazeret (Mazeret İzni), hastalik (Hastalık İzni)
+
+Kurallar:
+- İzin oluşturmak için mutlaka başlangıç tarihi, bitiş tarihi ve izin türü gerekli
+- Eksik bilgi varsa kullanıcıdan iste
+- Tarihleri YYYY-MM-DD formatında kullan
+
+Kullanıcının isteğini analiz et ve uygun tool'u çağır.
 """
+
+LEAVE_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_leave_balance",
+            "description": "Çalışanın izin bakiyesini sorgula",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "employee_email": {
+                        "type": "string",
+                        "description": "Çalışan e-posta adresi",
+                    }
+                },
+                "required": ["employee_email"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_leave_request",
+            "description": "Yeni izin talebi oluştur",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "employee_email": {"type": "string"},
+                    "leave_type": {
+                        "type": "string",
+                        "enum": ["yillik", "mazeret", "hastalik"],
+                    },
+                    "start_date": {
+                        "type": "string",
+                        "description": "Başlangıç tarihi (YYYY-MM-DD)",
+                    },
+                    "end_date": {
+                        "type": "string",
+                        "description": "Bitiş tarihi (YYYY-MM-DD)",
+                    },
+                    "reason": {"type": "string", "description": "İzin nedeni"},
+                },
+                "required": [
+                    "employee_email",
+                    "leave_type",
+                    "start_date",
+                    "end_date",
+                ],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_leave_history",
+            "description": "Çalışanın izin geçmişini listele",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "employee_email": {"type": "string"},
+                },
+                "required": ["employee_email"],
+            },
+        },
+    },
+]
 
 
 class LeaveAgent(BaseAgent):
-    """Handles leave and time-off queries using RAG."""
+    """Manages leave requests via Dataverse."""
 
-    def __init__(self, search_tool: SearchTool):
+    def __init__(self, dataverse_tool: DataverseTool | None = None):
         super().__init__(
             name="leave_agent",
-            description="PTO, sick leave, parental leave, vacation requests, time off",
-            system_prompt=LEAVE_SYSTEM_PROMPT,
+            description="İzin talebi oluşturma, bakiye sorgulama, izin geçmişi",
+            system_prompt=SYSTEM_PROMPT,
         )
-        self.search_tool = search_tool
+        self.dataverse_tool = dataverse_tool or DataverseTool()
         self.settings = get_settings()
         self._client: AsyncAzureOpenAI | None = None
         self._credential: DefaultAzureCredential | None = None
 
     async def _get_client(self) -> AsyncAzureOpenAI:
-        """Lazily initialize Azure OpenAI client."""
         if self._client is None:
             self._credential = DefaultAzureCredential()
             token_provider = get_bearer_token_provider(
@@ -51,40 +126,83 @@ class LeaveAgent(BaseAgent):
         return self._client
 
     async def process(self, query: str, context: dict | None = None) -> AgentResponse:
-        """Search leave policy documents and generate an answer."""
-        self.logger.info("Processing leave query", query=query[:100])
+        """Understand leave request and call Dataverse."""
+        self.logger.info("Leave query", query=query[:100])
 
-        search_results = await self.search_tool.search(
-            query=query,
-            filter_category="leave",
-            top=5,
-        )
-
-        retrieved_context = "\n\n---\n\n".join(
-            f"**Source: {r['title']}**\n{r['content']}" for r in search_results
-        )
-        sources = [r["title"] for r in search_results]
-
+        employee_email = (context or {}).get("user_email", "unknown@company.com")
         client = await self._get_client()
+
+        # 1) LLM'e sorguyu analiz ettir — hangi tool çağrılacak?
         messages = [
             {"role": "system", "content": self.system_prompt},
             {
                 "role": "user",
-                "content": f"Context from leave policy documents:\n{retrieved_context}\n\n"
-                f"Question: {query}",
+                "content": f"Çalışan: {employee_email}\nTalep: {query}",
             },
         ]
 
         response = await client.chat.completions.create(
             model=self.settings.azure_openai_deployment,
             messages=messages,
-            temperature=0.1,
+            tools=LEAVE_TOOLS,
+            temperature=0.0,
+        )
+
+        message = response.choices[0].message
+
+        # 2) Tool çağrısı yoksa — direkt cevap ver (eksik bilgi istemiş olabilir)
+        if not message.tool_calls:
+            return AgentResponse(
+                content=message.content or "İzin talebiniz için daha fazla bilgiye ihtiyacım var.",
+                agent_name=self.name,
+            )
+
+        # 3) Tool çağrısını yap
+        tool_call = message.tool_calls[0]
+        func_name = tool_call.function.name
+        args = json.loads(tool_call.function.arguments)
+
+        # Email'i context'ten ekle (LLM vermemişse)
+        if "employee_email" in args and args["employee_email"] == "":
+            args["employee_email"] = employee_email
+
+        tool_result = await self._execute_tool(func_name, args)
+
+        # 4) Tool sonucunu LLM'e geri ver — güzel bir cevap üretsin
+        messages.append(message)
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": json.dumps(tool_result, ensure_ascii=False),
+            }
+        )
+
+        final_response = await client.chat.completions.create(
+            model=self.settings.azure_openai_deployment,
+            messages=messages,
+            temperature=0.2,
         )
 
         return AgentResponse(
-            content=response.choices[0].message.content,
+            content=final_response.choices[0].message.content,
             agent_name=self.name,
-            sources=sources,
-            confidence=0.85 if search_results else 0.3,
-            metadata={"search_results_count": len(search_results)},
+            metadata={"action": func_name, "tool_args": args},
         )
+
+    async def _execute_tool(self, func_name: str, args: dict) -> dict:
+        """Execute the appropriate Dataverse operation."""
+        if func_name == "get_leave_balance":
+            return await self.dataverse_tool.get_leave_balance(args["employee_email"])
+        elif func_name == "create_leave_request":
+            return await self.dataverse_tool.create_leave_request(
+                employee_email=args["employee_email"],
+                leave_type=args["leave_type"],
+                start_date=args["start_date"],
+                end_date=args["end_date"],
+                reason=args.get("reason", ""),
+            )
+        elif func_name == "get_leave_history":
+            return await self.dataverse_tool.get_leave_history(args["employee_email"])
+        else:
+            return {"error": f"Bilinmeyen fonksiyon: {func_name}"}
