@@ -1,11 +1,11 @@
-"""FastAPI - HR Agent REST API.
+"""FastAPI — HR Agent REST API.
 
-Copilot Studio custom connector veya doğrudan client'lar için.
+For Copilot Studio custom connector or direct client integrations.
 
 Endpoints:
-- POST /api/chat   → Ana chat endpoint
+- POST /api/chat   → Main chat endpoint
 - GET  /api/health → Health check
-- POST /api/index  → Doküman indeksleme tetikle
+- POST /api/index  → Trigger document indexing
 """
 
 import uuid
@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="HR Agent API",
-    description="İK Agent — Copilot Studio entegrasyonu",
+    description="HR Agent — Copilot Studio integration",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -57,9 +57,9 @@ async def health_check():
 
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
-    """Ana chat endpoint — Orchestrator'a yönlendirir."""
+    """Main chat endpoint — routes to the Orchestrator."""
     if not orchestrator:
-        raise HTTPException(status_code=503, detail="Agent hazır değil")
+        raise HTTPException(status_code=503, detail="Agent not ready")
 
     try:
         context = {
@@ -82,11 +82,11 @@ async def chat(request: ChatRequest):
 
 @app.post("/api/index")
 async def trigger_indexing():
-    """Blob Storage'daki dokümanları AI Search'e indeksle."""
+    """Index documents from Blob Storage into AI Search."""
     try:
         from src.indexer.index_documents import index_documents
         await index_documents()
-        return {"status": "success", "message": "İndeksleme tamamlandı"}
+        return {"status": "success", "message": "Indexing completed"}
     except Exception as e:
         logger.error("Indexing failed", error=str(e))
         raise HTTPException(status_code=500, detail=str(e))

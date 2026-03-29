@@ -1,8 +1,8 @@
-"""Leave Agent - İzin yönetimi via Dataverse.
+"""Leave Agent — leave management via Dataverse.
 
-Çalışanların izin talebi oluşturmasını, mevcut izinlerini
-sorgulamasını ve izin bakiyelerini görmesini sağlar.
-Veri kaynağı: Microsoft Dataverse.
+Enables employees to create leave requests, check their
+leave balance, and view leave history.
+Data source: Microsoft Dataverse.
 """
 
 import json
@@ -13,21 +13,21 @@ from src.agents.base_agent import BaseAgent, AgentResponse
 from src.tools.dataverse_tool import DataverseTool
 from src.config import get_settings
 
-SYSTEM_PROMPT = """Sen bir İzin Yönetim Asistanısın. Çalışanların izin taleplerini yönetiyorsun.
+SYSTEM_PROMPT = """You are a Leave Management Assistant. You manage employee leave requests.
 
-Yapabileceklerin:
-1. **İzin bakiyesi sorgulama** - Çalışanın kalan izin günlerini göster
-2. **İzin talebi oluşturma** - Yeni izin kaydı oluştur (tarih, tür, açıklama gerekli)
-3. **İzin geçmişi** - Geçmiş izinleri listele
+Capabilities:
+1. **Check leave balance** - Show the employee's remaining leave days
+2. **Create leave request** - Create a new leave record (date, type, and reason required)
+3. **Leave history** - List past leave records
 
-İzin türleri: yillik (Yıllık İzin), mazeret (Mazeret İzni), hastalik (Hastalık İzni)
+Leave types: annual (Annual Leave), personal (Personal Leave), sick (Sick Leave)
 
-Kurallar:
-- İzin oluşturmak için mutlaka başlangıç tarihi, bitiş tarihi ve izin türü gerekli
-- Eksik bilgi varsa kullanıcıdan iste
-- Tarihleri YYYY-MM-DD formatında kullan
+Rules:
+- To create a leave request, start date, end date, and leave type are required
+- If information is missing, ask the user
+- Use dates in YYYY-MM-DD format
 
-Kullanıcının isteğini analiz et ve uygun tool'u çağır.
+Analyze the user's request and call the appropriate tool.
 """
 
 LEAVE_TOOLS = [
@@ -35,13 +35,13 @@ LEAVE_TOOLS = [
         "type": "function",
         "function": {
             "name": "get_leave_balance",
-            "description": "Çalışanın izin bakiyesini sorgula",
+            "description": "Check an employee's leave balance",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "employee_email": {
                         "type": "string",
-                        "description": "Çalışan e-posta adresi",
+                        "description": "Employee email address",
                     }
                 },
                 "required": ["employee_email"],
@@ -52,24 +52,24 @@ LEAVE_TOOLS = [
         "type": "function",
         "function": {
             "name": "create_leave_request",
-            "description": "Yeni izin talebi oluştur",
+            "description": "Create a new leave request",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "employee_email": {"type": "string"},
                     "leave_type": {
                         "type": "string",
-                        "enum": ["yillik", "mazeret", "hastalik"],
+                        "enum": ["annual", "personal", "sick"],
                     },
                     "start_date": {
                         "type": "string",
-                        "description": "Başlangıç tarihi (YYYY-MM-DD)",
+                        "description": "Start date (YYYY-MM-DD)",
                     },
                     "end_date": {
                         "type": "string",
-                        "description": "Bitiş tarihi (YYYY-MM-DD)",
+                        "description": "End date (YYYY-MM-DD)",
                     },
-                    "reason": {"type": "string", "description": "İzin nedeni"},
+                    "reason": {"type": "string", "description": "Reason for leave"},
                 },
                 "required": [
                     "employee_email",
@@ -84,7 +84,7 @@ LEAVE_TOOLS = [
         "type": "function",
         "function": {
             "name": "get_leave_history",
-            "description": "Çalışanın izin geçmişini listele",
+            "description": "List an employee's leave history",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -103,7 +103,7 @@ class LeaveAgent(BaseAgent):
     def __init__(self, dataverse_tool: DataverseTool | None = None):
         super().__init__(
             name="leave_agent",
-            description="İzin talebi oluşturma, bakiye sorgulama, izin geçmişi",
+            description="Leave request creation, balance check, leave history",
             system_prompt=SYSTEM_PROMPT,
         )
         self.dataverse_tool = dataverse_tool or DataverseTool()
@@ -132,12 +132,12 @@ class LeaveAgent(BaseAgent):
         employee_email = (context or {}).get("user_email", "unknown@company.com")
         client = await self._get_client()
 
-        # 1) LLM'e sorguyu analiz ettir — hangi tool çağrılacak?
+        # 1) Have LLM analyze the query — which tool to call?
         messages = [
             {"role": "system", "content": self.system_prompt},
             {
                 "role": "user",
-                "content": f"Çalışan: {employee_email}\nTalep: {query}",
+                "content": f"Employee: {employee_email}\nRequest: {query}",
             },
         ]
 
@@ -150,14 +150,14 @@ class LeaveAgent(BaseAgent):
 
         message = response.choices[0].message
 
-        # 2) Tool çağrısı yoksa — direkt cevap ver (eksik bilgi istemiş olabilir)
+        # 2) If no tool call — respond directly (may be asking for missing info)
         if not message.tool_calls:
             return AgentResponse(
-                content=message.content or "İzin talebiniz için daha fazla bilgiye ihtiyacım var.",
+                content=message.content or "I need more information for your leave request.",
                 agent_name=self.name,
             )
 
-        # 3) Tool çağrısını yap
+        # 3) Execute the tool call
         tool_call = message.tool_calls[0]
         func_name = tool_call.function.name
         args = json.loads(tool_call.function.arguments)
@@ -168,7 +168,7 @@ class LeaveAgent(BaseAgent):
 
         tool_result = await self._execute_tool(func_name, args)
 
-        # 4) Tool sonucunu LLM'e geri ver — güzel bir cevap üretsin
+        # 4) Pass tool result back to LLM — generate a nice response
         messages.append(message)
         messages.append(
             {

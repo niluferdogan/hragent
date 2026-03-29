@@ -11,14 +11,14 @@ from src.agents.base_agent import BaseAgent, AgentResponse
 from src.tools.search_tool import SearchTool
 from src.config import get_settings
 
-SYSTEM_PROMPT = """Sen bir İK Bilgi Asistanısın. Çalışan El Kitabı ve şirket dokümanlarından
-gelen bilgilere dayanarak soruları yanıtlıyorsun.
+SYSTEM_PROMPT = """You are an HR Knowledge Assistant. You answer questions based on
+information from the Employee Handbook and company documents.
 
-Kurallar:
-- Sadece sana verilen context'teki bilgilere dayanarak cevap ver
-- Hangi dokümandan bilgi aldığını belirt
-- Bilgi bulamazsan "Bu konuda elimde bilgi yok, lütfen İK departmanına danışın" de
-- Kısa ve net cevaplar ver
+Rules:
+- Only answer based on the context provided to you
+- Mention which document the information came from
+- If you cannot find the information, say "I don't have information on this topic, please contact the HR department"
+- Give short and clear answers
 """
 
 
@@ -54,20 +54,20 @@ class HRKnowledgeAgent(BaseAgent):
         """Search handbook documents and generate an answer."""
         self.logger.info("HR Knowledge query", query=query[:100])
 
-        # 1) Azure AI Search ile ilgili dokümanları bul
+        # 1) Find relevant documents via Azure AI Search
         search_results = await self.search_tool.search(query=query, top=5)
 
-        # 2) Context oluştur
+        # 2) Build context
         if search_results:
             doc_context = "\n\n---\n\n".join(
                 f"📄 {r['title']}\n{r['content']}" for r in search_results
             )
             sources = [r["title"] for r in search_results]
         else:
-            doc_context = "İlgili doküman bulunamadı."
+            doc_context = "No relevant documents found."
             sources = []
 
-        # 3) LLM ile cevap üret
+        # 3) Generate answer with LLM
         client = await self._get_client()
         response = await client.chat.completions.create(
             model=self.settings.azure_openai_deployment,
@@ -75,7 +75,7 @@ class HRKnowledgeAgent(BaseAgent):
                 {"role": "system", "content": self.system_prompt},
                 {
                     "role": "user",
-                    "content": f"Dokümanlardan gelen bilgi:\n{doc_context}\n\nSoru: {query}",
+                    "content": f"Information from documents:\n{doc_context}\n\nQuestion: {query}",
                 },
             ],
             temperature=0.1,

@@ -1,7 +1,7 @@
-"""Orchestrator Agent - Ana agent, sorguları 2 alt agent'a yönlendirir.
+"""Orchestrator Agent — routes queries to the appropriate sub-agent.
 
-1. hr_knowledge → Çalışan El Kitabı, genel İK bilgileri (RAG)
-2. leave_agent  → İzin talebi, bakiye, geçmiş (Dataverse)
+1. hr_knowledge → Employee Handbook, general HR info (RAG)
+2. leave_agent  → Leave requests, balance, history (Dataverse)
 """
 
 import json
@@ -13,32 +13,32 @@ from src.agents.hr_knowledge_agent import HRKnowledgeAgent
 from src.agents.leave_agent import LeaveAgent
 from src.config import get_settings
 
-SYSTEM_PROMPT = """Sen bir İK Orkestratör Agent'ısın. Kullanıcının sorusunu analiz edip
-doğru alt agent'a yönlendiriyorsun.
+SYSTEM_PROMPT = """You are an HR Orchestrator Agent. You analyze the user's question and
+route it to the correct sub-agent.
 
-İki alt agent'ın var:
-1. **hr_knowledge** - Şirket politikaları, çalışan el kitabı, yan haklar, genel İK soruları
-2. **leave_agent** - İzin talebi oluşturma, izin bakiyesi sorgulama, izin geçmişi
+You have two sub-agents:
+1. **hr_knowledge** - Company policies, employee handbook, benefits, general HR questions
+2. **leave_agent** - Create leave requests, check leave balance, view leave history
 
-route_to_agent fonksiyonunu çağırarak doğru agent'ı seç.
+Call the route_to_agent function to select the correct agent.
 """
 
 ROUTE_TOOL = {
     "type": "function",
     "function": {
         "name": "route_to_agent",
-        "description": "Sorguyu doğru alt agent'a yönlendir",
+        "description": "Route the query to the correct sub-agent",
         "parameters": {
             "type": "object",
             "properties": {
                 "agent_name": {
                     "type": "string",
                     "enum": ["hr_knowledge", "leave_agent"],
-                    "description": "Hedef agent",
+                    "description": "Target agent",
                 },
                 "refined_query": {
                     "type": "string",
-                    "description": "Netleştirilmiş sorgu (opsiyonel)",
+                    "description": "Refined query (optional)",
                 },
             },
             "required": ["agent_name"],
@@ -53,7 +53,7 @@ class OrchestratorAgent(BaseAgent):
     def __init__(self):
         super().__init__(
             name="orchestrator",
-            description="Ana orkestratör — sorguları alt agent'lara yönlendirir",
+            description="Main orchestrator — routes queries to sub-agents",
             system_prompt=SYSTEM_PROMPT,
         )
         self.settings = get_settings()
@@ -90,7 +90,7 @@ class OrchestratorAgent(BaseAgent):
         client = await self._get_client()
         sub_agents = await self._get_sub_agents()
 
-        # 1) LLM ile intent sınıflandır
+        # 1) Classify intent with LLM
         response = await client.chat.completions.create(
             model=self.settings.azure_openai_deployment,
             messages=[
@@ -102,7 +102,7 @@ class OrchestratorAgent(BaseAgent):
             temperature=0.0,
         )
 
-        # 2) Routing kararını parse et
+        # 2) Parse routing decision
         tool_call = response.choices[0].message.tool_calls[0]
         args = json.loads(tool_call.function.arguments)
         agent_name = args["agent_name"]
@@ -110,10 +110,10 @@ class OrchestratorAgent(BaseAgent):
 
         self.logger.info("Routed to", target=agent_name)
 
-        # 3) Alt agent'a yönlendir
+        # 3) Route to sub-agent
         if agent_name not in sub_agents:
             return AgentResponse(
-                content="Sorunuzu anlayamadım. Lütfen tekrar dener misiniz?",
+                content="I couldn't understand your question. Could you please try again?",
                 agent_name=self.name,
             )
 

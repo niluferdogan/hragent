@@ -1,6 +1,6 @@
-"""Dataverse Tool - Microsoft Dataverse ile izin yönetimi.
+"""Dataverse Tool — leave management via Microsoft Dataverse.
 
-Dataverse Web API kullanarak izin kayıtlarını okur/yazar.
+Uses the Dataverse Web API to read/write leave records.
 Authentication: Managed Identity (DefaultAzureCredential).
 """
 
@@ -12,13 +12,13 @@ from src.config import get_settings
 
 logger = structlog.get_logger()
 
-# Dataverse tablo adları
-LEAVE_TABLE = "cr_leaverequests"  # Custom table - Dataverse'de oluşturulacak
+# Dataverse table names
+LEAVE_TABLE = "cr_leaverequests"  # Custom table — to be created in Dataverse
 EMPLOYEE_TABLE = "cr_employees"
 
 
 class DataverseTool:
-    """Dataverse üzerinden izin CRUD işlemleri."""
+    """Leave CRUD operations via Dataverse."""
 
     def __init__(self):
         self.settings = get_settings()
@@ -26,7 +26,7 @@ class DataverseTool:
         self._token: str | None = None
 
     async def _get_headers(self) -> dict:
-        """Dataverse API için auth header al."""
+        """Get auth headers for Dataverse API."""
         if self._credential is None:
             self._credential = DefaultAzureCredential()
 
@@ -46,13 +46,13 @@ class DataverseTool:
         return f"{self.settings.dataverse_url}/api/data/v9.2"
 
     async def get_leave_balance(self, employee_email: str) -> dict:
-        """Çalışanın izin bakiyesini getir.
+        """Get an employee's leave balance.
 
         Args:
-            employee_email: Çalışan e-posta adresi.
+            employee_email: Employee email address.
 
         Returns:
-            İzin bakiye bilgileri.
+            Leave balance information.
         """
         logger.info("Getting leave balance", employee=employee_email)
 
@@ -71,28 +71,28 @@ class DataverseTool:
             response.raise_for_status()
             data = response.json()
 
-        # Kullanılan günleri hesapla
-        used_days = {"yillik": 0, "mazeret": 0, "hastalik": 0}
+        # Calculate used days
+        used_days = {"annual": 0, "personal": 0, "sick": 0}
         for record in data.get("value", []):
             leave_type = record.get("cr_leave_type", "")
             days = record.get("cr_days", 0)
             if leave_type in used_days:
                 used_days[leave_type] += days
 
-        # Yıllık haklar (şirket politikasına göre ayarlanır)
-        total_days = {"yillik": 14, "mazeret": 5, "hastalik": 10}
+        # Annual entitlements (adjust based on company policy)
+        total_days = {"annual": 14, "personal": 5, "sick": 10}
 
         balance = {}
         for lt, total in total_days.items():
             balance[lt] = {
-                "toplam": total,
-                "kullanilan": used_days.get(lt, 0),
-                "kalan": total - used_days.get(lt, 0),
+                "total": total,
+                "used": used_days.get(lt, 0),
+                "remaining": total - used_days.get(lt, 0),
             }
 
         return {
             "employee": employee_email,
-            "bakiye": balance,
+            "balance": balance,
         }
 
     async def create_leave_request(
@@ -103,17 +103,17 @@ class DataverseTool:
         end_date: str,
         reason: str = "",
     ) -> dict:
-        """Yeni izin talebi oluştur.
+        """Create a new leave request.
 
         Args:
-            employee_email: Çalışan e-posta adresi.
-            leave_type: İzin türü (yillik, mazeret, hastalik).
-            start_date: Başlangıç tarihi (YYYY-MM-DD).
-            end_date: Bitiş tarihi (YYYY-MM-DD).
-            reason: İzin nedeni.
+            employee_email: Employee email address.
+            leave_type: Leave type (annual, personal, sick).
+            start_date: Start date (YYYY-MM-DD).
+            end_date: End date (YYYY-MM-DD).
+            reason: Reason for leave.
 
         Returns:
-            Oluşturulan izin kaydı bilgileri.
+            Created leave record details.
         """
         logger.info(
             "Creating leave request",
@@ -144,18 +144,18 @@ class DataverseTool:
 
         return {
             "status": "success",
-            "message": f"İzin talebi oluşturuldu: {leave_type} ({start_date} → {end_date})",
+            "message": f"Leave request created: {leave_type} ({start_date} → {end_date})",
             "details": payload,
         }
 
     async def get_leave_history(self, employee_email: str) -> dict:
-        """Çalışanın izin geçmişini listele.
+        """List an employee's leave history.
 
         Args:
-            employee_email: Çalışan e-posta adresi.
+            employee_email: Employee email address.
 
         Returns:
-            İzin kayıtları listesi.
+            List of leave records.
         """
         logger.info("Getting leave history", employee=employee_email)
 
@@ -179,21 +179,21 @@ class DataverseTool:
         for r in data.get("value", []):
             records.append(
                 {
-                    "tarih": f"{r.get('cr_start_date', '')} → {r.get('cr_end_date', '')}",
-                    "tur": r.get("cr_leave_type", ""),
-                    "gun": r.get("cr_days", 0),
-                    "durum": r.get("cr_status", ""),
-                    "neden": r.get("cr_reason", ""),
+                    "dates": f"{r.get('cr_start_date', '')} → {r.get('cr_end_date', '')}",
+                    "type": r.get("cr_leave_type", ""),
+                    "days": r.get("cr_days", 0),
+                    "status": r.get("cr_status", ""),
+                    "reason": r.get("cr_reason", ""),
                 }
             )
 
         return {
             "employee": employee_email,
-            "toplam_kayit": len(records),
-            "izinler": records,
+            "total_records": len(records),
+            "leaves": records,
         }
 
     async def close(self):
-        """Async kaynakları temizle."""
+        """Clean up async resources."""
         if self._credential:
             await self._credential.close()

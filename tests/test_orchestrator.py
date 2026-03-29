@@ -1,4 +1,4 @@
-"""Orchestrator Agent testleri."""
+"""Orchestrator Agent tests."""
 
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
@@ -18,7 +18,7 @@ def orchestrator():
 
 
 def _mock_llm_route(agent_name: str):
-    """LLM routing cevabını mockla."""
+    """Mock the LLM routing response."""
     mock_response = MagicMock()
     mock_response.choices = [MagicMock()]
     mock_response.choices[0].message.tool_calls = [MagicMock()]
@@ -30,9 +30,9 @@ def _mock_llm_route(agent_name: str):
 
 @pytest.mark.asyncio
 async def test_routes_to_hr_knowledge(orchestrator):
-    """Genel İK soruları hr_knowledge agent'a yönlendirilmeli."""
+    """General HR questions should be routed to hr_knowledge agent."""
     mock_agent_response = AgentResponse(
-        content="Çalışan el kitabına göre...",
+        content="According to the employee handbook...",
         agent_name="hr_knowledge",
         sources=["Employee Handbook"],
     )
@@ -48,7 +48,7 @@ async def test_routes_to_hr_knowledge(orchestrator):
             orchestrator, "_get_sub_agents", new_callable=AsyncMock,
             return_value={"hr_knowledge": mock_agent, "leave_agent": AsyncMock()},
         ):
-            result = await orchestrator.process("Şirketin kıyafet kuralları nedir?")
+            result = await orchestrator.process("What is the company dress code?")
 
     assert result.agent_name == "hr_knowledge"
     assert "Employee Handbook" in result.sources
@@ -56,9 +56,9 @@ async def test_routes_to_hr_knowledge(orchestrator):
 
 @pytest.mark.asyncio
 async def test_routes_to_leave_agent(orchestrator):
-    """İzin soruları leave_agent'a yönlendirilmeli."""
+    """Leave questions should be routed to leave_agent."""
     mock_agent_response = AgentResponse(
-        content="İzin bakiyeniz: 10 gün yıllık izin",
+        content="Your leave balance: 10 days annual leave",
         agent_name="leave_agent",
     )
 
@@ -73,14 +73,14 @@ async def test_routes_to_leave_agent(orchestrator):
             orchestrator, "_get_sub_agents", new_callable=AsyncMock,
             return_value={"hr_knowledge": AsyncMock(), "leave_agent": mock_agent},
         ):
-            result = await orchestrator.process("Kaç gün iznim kaldı?")
+            result = await orchestrator.process("How many leave days do I have left?")
 
     assert result.agent_name == "leave_agent"
 
 
 @pytest.mark.asyncio
 async def test_handles_unknown_agent(orchestrator):
-    """Bilinmeyen agent adı gelirse hata mesajı dönmeli."""
+    """Unknown agent names should return an error message."""
     with patch.object(orchestrator, "_get_client", new_callable=AsyncMock) as mock_client:
         mock_client.return_value.chat.completions.create = AsyncMock(
             return_value=_mock_llm_route("unknown_agent")
@@ -89,6 +89,6 @@ async def test_handles_unknown_agent(orchestrator):
             orchestrator, "_get_sub_agents", new_callable=AsyncMock,
             return_value={"hr_knowledge": AsyncMock(), "leave_agent": AsyncMock()},
         ):
-            result = await orchestrator.process("Bilinmeyen bir soru")
+            result = await orchestrator.process("An unknown question")
 
-    assert "anlayamadım" in result.content.lower()
+    assert "couldn't understand" in result.content.lower()

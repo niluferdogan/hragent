@@ -10,6 +10,7 @@ build/
 
 # Virtual Environment
 .venv/
+.venv-*/
 venv/
 ENV/
 

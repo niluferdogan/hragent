@@ -1,8 +1,8 @@
 # 🧑‍💼 HR Agent — Copilot Studio
 
-Python ile geliştirilmiş İK Agent'ı. **Copilot Studio** veya **Azure AI Foundry** ile entegre çalışır.
+An HR Agent built with Python, designed to integrate with **Copilot Studio** or **Azure AI Foundry**.
 
-## Mimari
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -10,12 +10,12 @@ Python ile geliştirilmiş İK Agent'ı. **Copilot Studio** veya **Azure AI Foun
 └──────────────────┬──────────────────────────┘
                    │ POST /api/chat
 ┌──────────────────▼──────────────────────────┐
-│          FastAPI  (Container Apps)           │
+│              FastAPI REST API                │
 └──────────────────┬──────────────────────────┘
                    │
 ┌──────────────────▼──────────────────────────┐
 │          🤖 Orchestrator Agent              │
-│     (LLM ile intent sınıflandırma)          │
+│       (LLM-based intent classification)     │
 ├─────────────────┬───────────────────────────┤
 │                 │                           │
 ▼                 ▼                           │
@@ -29,7 +29,7 @@ Python ile geliştirilmiş İK Agent'ı. **Copilot Studio** veya **Azure AI Foun
 ┌──────────┐  ┌──────────────┐               │
 │ Azure AI │  │  Microsoft   │               │
 │ Search   │  │  Dataverse   │               │
-│ (RAG)    │  │  (İzin CRUD) │               │
+│ (RAG)    │  │ (Leave CRUD) │               │
 └────┬─────┘  └──────────────┘               │
      │                                       │
      ▼                                       │
@@ -42,66 +42,75 @@ Python ile geliştirilmiş İK Agent'ı. **Copilot Studio** veya **Azure AI Foun
 └──────────┘                                 │
 ```
 
-## Özellikler
+## Features
 
-| Özellik | Açıklama |
-|---------|----------|
+| Feature | Description |
+|---------|-------------|
 | **Agent-to-Agent** | Orchestrator → HR Knowledge + Leave Agent |
-| **RAG** | Azure AI Search ile Employee Handbook üzerinden arama |
-| **Unstructured Docs** | Blob Storage'dan PDF/Word okuma ve indeksleme |
-| **İzin Yönetimi** | Dataverse üzerinden izin talebi, bakiye, geçmiş |
-| **Client App** | Copilot Studio custom connector uyumlu REST API |
+| **RAG** | Azure AI Search over Employee Handbook documents |
+| **Unstructured Docs** | PDF/Word processing from Blob Storage |
+| **Leave Management** | Leave requests, balance, and history via Dataverse |
+| **Client App** | Copilot Studio custom connector compatible REST API |
 
-## Gereksinimler
+## Prerequisites
 
 - Python 3.11+
-- Azure aboneliği (OpenAI, AI Search, Blob Storage)
-- Microsoft Dataverse ortamı (izin yönetimi için)
+- Azure subscription (OpenAI, AI Search, Blob Storage)
+- Microsoft Dataverse environment (for leave management)
 
-## Hızlı Başlangıç
+## Quick Start
 
 ```bash
-# 1. Ortam kur
+# 1. Set up environment
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# 2. Environment variables ayarla
-cp .env.sample .env   # .env dosyasını düzenle
+# 2. Configure environment variables
+cp .env.sample .env   # Edit the .env file with your values
 
-# 3. Dokümanları indeksle
+# 3. Index documents
 python -m src.indexer.index_documents
 
-# 4. Lokal çalıştır
+# 4. Run locally
 uvicorn src.api.main:app --reload --port 8000
-
-# 5. Azure'a deploy
-azd up
 ```
 
-## Proje Yapısı
+## Project Structure
 
 ```
 hragent/
 ├── src/
 │   ├── agents/
 │   │   ├── base_agent.py          # Abstract base class
-│   │   ├── orchestrator.py        # Ana agent (routing)
+│   │   ├── orchestrator.py        # Main agent (routing)
 │   │   ├── hr_knowledge_agent.py  # RAG — Employee Handbook
-│   │   └── leave_agent.py         # İzin yönetimi — Dataverse
+│   │   └── leave_agent.py         # Leave management — Dataverse
 │   ├── tools/
 │   │   ├── search_tool.py         # Azure AI Search
 │   │   ├── document_tool.py       # Blob Storage PDF/Word
 │   │   └── dataverse_tool.py      # Dataverse Web API
 │   ├── indexer/
-│   │   ├── document_processor.py  # Chunk + kategorileme
-│   │   └── index_documents.py     # İndeksleme pipeline
+│   │   ├── document_processor.py  # Chunking + categorization
+│   │   └── index_documents.py     # Indexing pipeline
 │   ├── api/
 │   │   ├── main.py                # FastAPI endpoints
-│   │   └── models.py              # Request/response
+│   │   └── models.py              # Request/response schemas
 │   └── config.py                  # Settings
-├── infra/                         # Bicep IaC
 ├── tests/                         # Unit tests
-├── data/sample/                   # Örnek dokümanlar
-├── azure.yaml                     # azd config
-└── Dockerfile
+├── docs/                          # HR documents (PDF/Word)
+└── data/sample/                   # Sample data
+```
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/chat` | Main chat endpoint |
+| `GET` | `/api/health` | Health check |
+| `POST` | `/api/index` | Trigger document indexing |
+
+## Running Tests
+
+```bash
+pytest tests/ -v
 ```
