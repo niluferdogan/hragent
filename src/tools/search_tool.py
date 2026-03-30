@@ -23,14 +23,22 @@ class SearchTool:
         self._credential: DefaultAzureCredential | None = None
 
     async def _get_client(self) -> SearchClient:
-        """Lazily initialize Azure AI Search client with managed identity."""
+        """Lazily initialize Azure AI Search client."""
         if self._client is None:
-            self._credential = DefaultAzureCredential()
-            self._client = SearchClient(
-                endpoint=self.settings.azure_search_endpoint,
-                index_name=self.settings.azure_search_index_name,
-                credential=self._credential,
-            )
+            if self.settings.azure_search_api_key:
+                from azure.core.credentials import AzureKeyCredential
+                self._client = SearchClient(
+                    endpoint=self.settings.azure_search_endpoint,
+                    index_name=self.settings.azure_search_index_name,
+                    credential=AzureKeyCredential(self.settings.azure_search_api_key),
+                )
+            else:
+                self._credential = DefaultAzureCredential()
+                self._client = SearchClient(
+                    endpoint=self.settings.azure_search_endpoint,
+                    index_name=self.settings.azure_search_index_name,
+                    credential=self._credential,
+                )
         return self._client
 
     async def search(

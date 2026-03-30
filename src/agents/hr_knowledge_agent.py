@@ -38,16 +38,25 @@ class HRKnowledgeAgent(BaseAgent):
 
     async def _get_client(self) -> AsyncAzureOpenAI:
         if self._client is None:
-            self._credential = DefaultAzureCredential()
-            token_provider = get_bearer_token_provider(
-                self._credential,
-                "https://cognitiveservices.azure.com/.default",
-            )
-            self._client = AsyncAzureOpenAI(
-                azure_endpoint=self.settings.azure_openai_endpoint,
-                azure_ad_token_provider=token_provider,
-                api_version=self.settings.azure_openai_api_version,
-            )
+            if self.settings.azure_openai_api_key:
+                # Use API key auth (more reliable in App Service)
+                self._client = AsyncAzureOpenAI(
+                    azure_endpoint=self.settings.azure_openai_endpoint,
+                    api_key=self.settings.azure_openai_api_key,
+                    api_version=self.settings.azure_openai_api_version,
+                )
+            else:
+                # Fall back to Managed Identity
+                self._credential = DefaultAzureCredential()
+                token_provider = get_bearer_token_provider(
+                    self._credential,
+                    "https://cognitiveservices.azure.com/.default",
+                )
+                self._client = AsyncAzureOpenAI(
+                    azure_endpoint=self.settings.azure_openai_endpoint,
+                    azure_ad_token_provider=token_provider,
+                    api_version=self.settings.azure_openai_api_version,
+                )
         return self._client
 
     async def process(self, query: str, context: dict | None = None) -> AgentResponse:

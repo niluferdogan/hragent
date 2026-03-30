@@ -9,12 +9,14 @@ class Settings(BaseSettings):
 
     # Azure OpenAI
     azure_openai_endpoint: str = ""
-    azure_openai_deployment: str = "gpt-4.1"
+    azure_openai_deployment: str = "gpt-41"
     azure_openai_api_version: str = "2024-12-01-preview"
+    azure_openai_api_key: str = ""  # Optional: uses Managed Identity if empty
 
     # Azure AI Search (for RAG)
     azure_search_endpoint: str = ""
     azure_search_index_name: str = "hr-documents"
+    azure_search_api_key: str = ""  # Optional: uses Managed Identity if empty
 
     # Azure Blob Storage (for documents)
     azure_storage_account_url: str = ""
