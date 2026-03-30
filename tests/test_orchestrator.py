@@ -11,8 +11,9 @@ def orchestrator():
     with patch("src.agents.orchestrator.get_settings") as mock_settings:
         mock_settings.return_value = MagicMock(
             azure_openai_endpoint="https://test.openai.azure.com/",
-            azure_openai_deployment="gpt-4.1",
+            azure_openai_deployment="gpt-41",
             azure_openai_api_version="2024-12-01-preview",
+            azure_openai_api_key="test-key",
         )
         yield OrchestratorAgent()
 

@@ -1,6 +1,5 @@
 """Search tool and Document processor tests."""
 
-import pytest
 from src.indexer.document_processor import DocumentProcessor
 
 
