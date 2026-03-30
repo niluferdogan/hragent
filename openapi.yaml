@@ -1,0 +1,148 @@
+openapi: 3.0.1
+info:
+  title: HR Agent API
+  description: >
+    HR Agent for Nexus Dynamics employees. Answers questions about HR policies,
+    employee handbook, leave requests, onboarding, and benefits using 
+    Azure AI Search (RAG) and Microsoft Dataverse.
+  version: "1.0.0"
+  contact:
+    name: HR Agent Support
+    email: your-email@example.com
+
+servers:
+  - url: https://{appServiceName}.azurewebsites.net
+    description: Azure App Service
+    variables:
+      appServiceName:
+        default: hragent
+        description: Name of the Azure App Service instance
+
+paths:
+  /api/chat:
+    post:
+      operationId: ChatWithHRAgent
+      summary: Chat with HR Agent
+      description: >
+        Send a question to the HR Agent. The orchestrator automatically routes 
+        the query to either the HR Knowledge Agent (for policy/handbook questions)
+        or the Leave Agent (for leave balance, requests, and history).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+            examples:
+              hr_policy:
+                summary: HR policy question
+                value:
+                  message: "What is the remote work policy?"
+                  user_email: "employee@nexusdynamics.com"
+              leave_balance:
+                summary: Leave balance check
+                value:
+                  message: "How many annual leave days do I have left?"
+                  user_email: "employee@nexusdynamics.com"
+              leave_request:
+                summary: Create leave request
+                value:
+                  message: "I want to take annual leave from 2026-04-14 to 2026-04-18"
+                  user_email: "employee@nexusdynamics.com"
+      responses:
+        "200":
+          description: Successful response from HR Agent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "503":
+          description: Agent not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/health:
+    get:
+      operationId: HealthCheck
+      summary: Health check
+      description: Returns the health status of the HR Agent API.
+      responses:
+        "200":
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  schemas:
+    ChatRequest:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+          description: The employee's HR question or request
+          example: "What is the annual leave entitlement?"
+        conversation_id:
+          type: string
+          description: Optional conversation ID for multi-turn conversations
+          example: "conv-12345"
+        user_email:
+          type: string
+          format: email
+          description: Employee email address (used for leave management)
+          example: "employee@nexusdynamics.com"
+
+    ChatResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: The HR Agent's answer
+        agent:
+          type: string
+          description: Which agent handled the request (hr_knowledge_agent or leave_agent)
+          enum:
+            - hr_knowledge_agent
+            - leave_agent
+            - orchestrator
+        sources:
+          type: array
+          items:
+            type: string
+          description: Source documents used to generate the answer (for HR knowledge queries)
+        conversation_id:
+          type: string
+          description: Conversation ID for continuity
+        timestamp:
+          type: string
+          format: date-time
+          description: Response timestamp
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: healthy
+        version:
+          type: string
+          example: "1.0.0"
+
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+          description: Error description

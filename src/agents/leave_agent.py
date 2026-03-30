@@ -162,7 +162,7 @@ class LeaveAgent(BaseAgent):
         func_name = tool_call.function.name
         args = json.loads(tool_call.function.arguments)
 
-        # Email'i context'ten ekle (LLM vermemişse)
+        # Add email from context if LLM left it empty
         if "employee_email" in args and args["employee_email"] == "":
             args["employee_email"] = employee_email
 
@@ -205,4 +205,4 @@ class LeaveAgent(BaseAgent):
         elif func_name == "get_leave_history":
             return await self.dataverse_tool.get_leave_history(args["employee_email"])
         else:
-            return {"error": f"Bilinmeyen fonksiyon: {func_name}"}
+            return {"error": f"Unknown function: {func_name}"}
