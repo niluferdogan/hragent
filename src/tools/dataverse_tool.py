@@ -54,15 +54,39 @@ class DataverseTool:
         self._credential: DefaultAzureCredential | None = None
 
     async def _get_headers(self) -> dict:
-        """Get auth headers for Dataverse API."""
-        if self._credential is None:
-            self._credential = DefaultAzureCredential()
+        """Get auth headers for Dataverse API.
 
-        token = await self._credential.get_token(
-            f"{self.settings.dataverse_url}/.default"
-        )
+        Uses client credentials (client_id + client_secret) if configured,
+        otherwise falls back to DefaultAzureCredential (Managed Identity).
+        """
+        if (
+            self.settings.dataverse_client_id
+            and self.settings.dataverse_client_secret
+            and self.settings.dataverse_tenant_id
+        ):
+            # Use client credentials flow
+            tenant_id = self.settings.dataverse_tenant_id
+            token_url = f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(token_url, data={
+                    "grant_type": "client_credentials",
+                    "client_id": self.settings.dataverse_client_id,
+                    "client_secret": self.settings.dataverse_client_secret,
+                    "scope": f"{self.settings.dataverse_url}/.default",
+                })
+                resp.raise_for_status()
+                access_token = resp.json()["access_token"]
+        else:
+            # Fall back to Managed Identity / DefaultAzureCredential
+            if self._credential is None:
+                self._credential = DefaultAzureCredential()
+            token = await self._credential.get_token(
+                f"{self.settings.dataverse_url}/.default"
+            )
+            access_token = token.token
+
         return {
-            "Authorization": f"Bearer {token.token}",
+            "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
             "OData-Version": "4.0",
             "Accept": "application/json",
@@ -158,9 +182,9 @@ class DataverseTool:
             "cr5b3_description": description,
             "cr5b3_startdate": f"{start_date}T09:00:00Z",
             "cr5b3_enddate": f"{end_date}T18:00:00Z",
-            "cr5b3_starthour": 9,
-            "cr5b3_endhour": 18,
-            "cr5b3_duration": duration_hours,
+            "cr5b3_starthour": "9",
+            "cr5b3_endhour": "18",
+            "cr5b3_duration": str(duration_hours),
             "cr5b3_submissiondate": datetime.utcnow().isoformat() + "Z",
             "cr5b3_approvalstatus": APPROVAL_STATUS["pending"],
         }
