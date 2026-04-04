@@ -186,7 +186,6 @@ SWAGGER2 = {
 
 body = {
     "properties": {
-        "displayName": "HR Agent",
         "description": "HR Agent for Nexus Dynamics - HR policies, leave balance, leave requests, and leave history.",
         "openApiDefinition": SWAGGER2,
         "backendService": {"serviceUrl": APP_SERVICE_URL},
@@ -196,7 +195,7 @@ body = {
 }
 
 print(f"\nUpdating connector {CONNECTOR_ID}...")
-url = f"https://api.powerapps.com/providers/Microsoft.PowerApps/apis/{CONNECTOR_ID}?api-version=2023-06-01&environmentName={ENV_ID}"
+url = f"https://api.powerapps.com/providers/Microsoft.PowerApps/apis/{CONNECTOR_ID}?api-version=2023-06-01&$filter=environment+eq+'{ENV_ID}'"
 s, d = api_req("PATCH", url, body)
 print(f"Status: {s}")
 if s in (200, 201):

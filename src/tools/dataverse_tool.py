@@ -2,19 +2,48 @@
 
 Uses the Dataverse Web API to read/write leave records.
 Authentication: Managed Identity (DefaultAzureCredential).
+
+Real table: cr5b3_leaverequests
+Real columns (discovered from live Dataverse):
+  cr5b3_leaverequestid  - record ID
+  cr5b3_leaverequest1   - name/title
+  cr5b3_description     - description / reason
+  cr5b3_startdate       - start date
+  cr5b3_enddate         - end date
+  cr5b3_starthour       - start hour
+  cr5b3_endhour         - end hour
+  cr5b3_duration        - duration in hours
+  cr5b3_submissiondate  - submission date
+  cr5b3_approvalstatus  - approval status (Pending/Approved/Denied)
+  _cr5b3_userid_value   - lookup to user
 """
 
 import structlog
 import httpx
+from datetime import datetime, date
 from azure.identity.aio import DefaultAzureCredential
 
 from src.config import get_settings
 
 logger = structlog.get_logger()
 
-# Dataverse table names
-LEAVE_TABLE = "cr_leaverequests"  # Custom table — to be created in Dataverse
-EMPLOYEE_TABLE = "cr_employees"
+# Real table name discovered from Dataverse
+LEAVE_TABLE = "cr5b3_leaverequests"
+
+# Approval status option set values (real values from Dataverse)
+APPROVAL_STATUS = {
+    "pending": 208270000,
+    "approved": 208270001,
+    "denied": 208270002,
+}
+APPROVAL_STATUS_LABEL = {
+    208270000: "Pending",
+    208270001: "Approved",
+    208270002: "Denied",
+}
+
+# Leave entitlements per year (business policy)
+LEAVE_ENTITLEMENTS = {"annual": 25, "personal": 5, "sick": 10}
 
 
 class DataverseTool:
@@ -23,7 +52,6 @@ class DataverseTool:
     def __init__(self):
         self.settings = get_settings()
         self._credential: DefaultAzureCredential | None = None
-        self._token: str | None = None
 
     async def _get_headers(self) -> dict:
         """Get auth headers for Dataverse API."""
@@ -46,54 +74,54 @@ class DataverseTool:
         return f"{self.settings.dataverse_url}/api/data/v9.2"
 
     async def get_leave_balance(self, employee_email: str) -> dict:
-        """Get an employee's leave balance.
-
-        Args:
-            employee_email: Employee email address.
-
-        Returns:
-            Leave balance information.
-        """
+        """Get an employee's leave balance for the current year."""
         logger.info("Getting leave balance", employee=employee_email)
 
         headers = await self._get_headers()
-        filter_query = (
-            f"$filter=cr_employee_email eq '{employee_email}' "
-            f"and cr_status eq 'approved'"
-        )
+        current_year = date.today().year
 
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                f"{self._api_url}/{LEAVE_TABLE}?{filter_query}",
+                f"{self._api_url}/{LEAVE_TABLE}"
+                f"?$select=cr5b3_description,cr5b3_startdate,cr5b3_enddate,cr5b3_duration,cr5b3_approvalstatus"
+                f"&$orderby=cr5b3_startdate desc&$top=100",
                 headers=headers,
                 timeout=30.0,
             )
             response.raise_for_status()
             data = response.json()
 
-        # Calculate used days
+        # Calculate used days by leave type from description field
         used_days = {"annual": 0, "personal": 0, "sick": 0}
         for record in data.get("value", []):
-            leave_type = record.get("cr_leave_type", "")
-            days = record.get("cr_days", 0)
-            if leave_type in used_days:
-                used_days[leave_type] += days
+            start = record.get("cr5b3_startdate", "")
+            if str(current_year) not in str(start):
+                continue
+            approval = record.get("cr5b3_approvalstatus", 0)
+            if approval not in (0, 1):  # pending or approved
+                continue
+            duration = record.get("cr5b3_duration", 0) or 0
+            days = round(duration / 8) if duration > 0 else 1
+            desc = (record.get("cr5b3_description") or "").lower()
+            if "sick" in desc:
+                used_days["sick"] += days
+            elif "personal" in desc:
+                used_days["personal"] += days
+            else:
+                used_days["annual"] += days
 
-        # Annual entitlements (adjust based on company policy)
-        total_days = {"annual": 14, "personal": 5, "sick": 10}
+        result = {}
+        for lt, total in LEAVE_ENTITLEMENTS.items():
+            used = used_days.get(lt, 0)
+            result[f"{lt}_used"] = used
+            result[f"{lt}_remaining"] = max(0, total - used)
 
-        balance = {}
-        for lt, total in total_days.items():
-            balance[lt] = {
-                "total": total,
-                "used": used_days.get(lt, 0),
-                "remaining": total - used_days.get(lt, 0),
-            }
-
-        return {
-            "employee": employee_email,
-            "balance": balance,
-        }
+        result["message"] = (
+            f"Annual: {result['annual_remaining']}/{LEAVE_ENTITLEMENTS['annual']} days remaining | "
+            f"Personal: {result['personal_remaining']}/{LEAVE_ENTITLEMENTS['personal']} days remaining | "
+            f"Sick: {result['sick_remaining']}/{LEAVE_ENTITLEMENTS['sick']} days remaining"
+        )
+        return result
 
     async def create_leave_request(
         self,
@@ -103,18 +131,7 @@ class DataverseTool:
         end_date: str,
         reason: str = "",
     ) -> dict:
-        """Create a new leave request.
-
-        Args:
-            employee_email: Employee email address.
-            leave_type: Leave type (annual, personal, sick).
-            start_date: Start date (YYYY-MM-DD).
-            end_date: End date (YYYY-MM-DD).
-            reason: Reason for leave.
-
-        Returns:
-            Created leave record details.
-        """
+        """Create a new leave request in Dataverse."""
         logger.info(
             "Creating leave request",
             employee=employee_email,
@@ -123,16 +140,32 @@ class DataverseTool:
             end=end_date,
         )
 
-        headers = await self._get_headers()
+        # Calculate duration in hours (8 hours per day)
+        try:
+            d1 = datetime.strptime(start_date, "%Y-%m-%d").date()
+            d2 = datetime.strptime(end_date, "%Y-%m-%d").date()
+            days = max(1, (d2 - d1).days + 1)
+        except ValueError:
+            days = 1
+        duration_hours = days * 8
+
+        description = f"{leave_type.capitalize()} Leave"
+        if reason:
+            description += f" - {reason}"
+
         payload = {
-            "cr_employee_email": employee_email,
-            "cr_leave_type": leave_type,
-            "cr_start_date": start_date,
-            "cr_end_date": end_date,
-            "cr_reason": reason,
-            "cr_status": "pending",
+            "cr5b3_leaverequest1": f"{leave_type.capitalize()} Leave Request",
+            "cr5b3_description": description,
+            "cr5b3_startdate": f"{start_date}T09:00:00Z",
+            "cr5b3_enddate": f"{end_date}T18:00:00Z",
+            "cr5b3_starthour": 9,
+            "cr5b3_endhour": 18,
+            "cr5b3_duration": duration_hours,
+            "cr5b3_submissiondate": datetime.utcnow().isoformat() + "Z",
+            "cr5b3_approvalstatus": APPROVAL_STATUS["pending"],
         }
 
+        headers = await self._get_headers()
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{self._api_url}/{LEAVE_TABLE}",
@@ -142,33 +175,24 @@ class DataverseTool:
             )
             response.raise_for_status()
 
+        leave_id = response.headers.get("OData-EntityId", "").split("(")[-1].rstrip(")")
+
         return {
-            "status": "success",
-            "message": f"Leave request created: {leave_type} ({start_date} → {end_date})",
-            "details": payload,
+            "success": True,
+            "message": f"{leave_type.capitalize()} leave request created for {start_date} → {end_date} ({days} days). Status: Pending approval.",
+            "leave_id": leave_id,
         }
 
     async def get_leave_history(self, employee_email: str) -> dict:
-        """List an employee's leave history.
-
-        Args:
-            employee_email: Employee email address.
-
-        Returns:
-            List of leave records.
-        """
+        """List an employee's leave history."""
         logger.info("Getting leave history", employee=employee_email)
 
         headers = await self._get_headers()
-        filter_query = (
-            f"$filter=cr_employee_email eq '{employee_email}'"
-            f"&$orderby=cr_start_date desc"
-            f"&$top=20"
-        )
-
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                f"{self._api_url}/{LEAVE_TABLE}?{filter_query}",
+                f"{self._api_url}/{LEAVE_TABLE}"
+                f"?$select=cr5b3_leaverequest1,cr5b3_description,cr5b3_startdate,cr5b3_enddate,cr5b3_duration,cr5b3_approvalstatus,cr5b3_submissiondate"
+                f"&$orderby=cr5b3_startdate desc&$top=20",
                 headers=headers,
                 timeout=30.0,
             )
@@ -177,23 +201,29 @@ class DataverseTool:
 
         records = []
         for r in data.get("value", []):
-            records.append(
-                {
-                    "dates": f"{r.get('cr_start_date', '')} → {r.get('cr_end_date', '')}",
-                    "type": r.get("cr_leave_type", ""),
-                    "days": r.get("cr_days", 0),
-                    "status": r.get("cr_status", ""),
-                    "reason": r.get("cr_reason", ""),
-                }
-            )
+            status_code = r.get("cr5b3_approvalstatus", 0)
+            duration = r.get("cr5b3_duration") or 0
+            try:
+                duration = int(duration)
+            except (ValueError, TypeError):
+                duration = 0
+            records.append({
+                "title": r.get("cr5b3_leaverequest1", ""),
+                "description": r.get("cr5b3_description", ""),
+                "start_date": (r.get("cr5b3_startdate") or "")[:10],
+                "end_date": (r.get("cr5b3_enddate") or "")[:10],
+                "days": round(duration / 8) if duration > 0 else 1,
+                "status": APPROVAL_STATUS_LABEL.get(status_code, "Unknown"),
+                "submitted": (r.get("cr5b3_submissiondate") or "")[:10],
+            })
 
         return {
-            "employee": employee_email,
-            "total_records": len(records),
-            "leaves": records,
+            "records": records,
+            "message": f"Found {len(records)} leave record(s).",
         }
 
     async def close(self):
         """Clean up async resources."""
         if self._credential:
             await self._credential.close()
+
