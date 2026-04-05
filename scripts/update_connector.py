@@ -1,17 +1,20 @@
 """Update HR Agent Custom Connector with Leave API endpoints.
 
 Usage:
+    APP_SERVICE_URL=https://<your-app>.azurewebsites.net \
+    ENV_ID=<your-power-platform-env-id> \
+    CONNECTOR_ID=<your-connector-id> \
     python scripts/update_connector.py
 
 Requires:
     - az login done
     - pip install certifi
 """
-import subprocess, json, ssl, urllib.request, urllib.error, certifi
+import os, subprocess, json, ssl, urllib.request, urllib.error, certifi
 
-APP_SERVICE_URL = "https://YOUR_APP_SERVICE.azurewebsites.net"
-ENV_ID = "YOUR_POWER_PLATFORM_ENV_ID"
-CONNECTOR_ID = "YOUR_CONNECTOR_ID"
+APP_SERVICE_URL = os.environ["APP_SERVICE_URL"]   # e.g. https://<your-app>.azurewebsites.net
+ENV_ID = os.environ["ENV_ID"]                     # Power Platform environment ID
+CONNECTOR_ID = os.environ["CONNECTOR_ID"]         # Custom connector ID from create_connector.py
 
 token = subprocess.run(
     ["az", "account", "get-access-token", "--resource", "https://service.powerapps.com/",
@@ -44,10 +47,10 @@ SWAGGER2 = {
     "swagger": "2.0",
     "info": {
         "title": "HR Agent API",
-        "description": "HR Agent for Nexus Dynamics. HR policies, leave balance, leave requests, and leave history.",
+        "description": "HR Agent. HR policies, leave balance, leave requests, and leave history.",
         "version": "2.0.0"
     },
-    "host": "YOUR_APP_SERVICE.azurewebsites.net",
+    "host": APP_SERVICE_URL.replace("https://", ""),
     "basePath": "/",
     "schemes": ["https"],
     "consumes": ["application/json"],

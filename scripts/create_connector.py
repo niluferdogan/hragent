@@ -1,16 +1,18 @@
 """Create HR Agent Custom Connector in Power Platform via REST API.
 
 Usage:
+    APP_SERVICE_URL=https://<your-app>.azurewebsites.net \
+    ENV_ID=<your-power-platform-env-id> \
     python scripts/create_connector.py
 
 Requires:
     - az login done
     - pip install certifi
 """
-import subprocess, json, ssl, urllib.request, urllib.error, certifi
+import os, subprocess, json, ssl, urllib.request, urllib.error, certifi
 
-APP_SERVICE_URL = "https://YOUR_APP_SERVICE.azurewebsites.net"
-ENV_ID = "YOUR_POWER_PLATFORM_ENV_ID"
+APP_SERVICE_URL = os.environ["APP_SERVICE_URL"]   # e.g. https://<your-app>.azurewebsites.net
+ENV_ID = os.environ["ENV_ID"]                     # Power Platform environment ID
 
 token = subprocess.run(
     ["az", "account", "get-access-token", "--resource", "https://service.powerapps.com/",
@@ -43,10 +45,10 @@ SWAGGER2 = {
     "swagger": "2.0",
     "info": {
         "title": "HR Agent API",
-        "description": "HR Agent for Nexus Dynamics employees. Answers HR policy and leave management questions.",
+        "description": "HR Agent. Answers HR policy and leave management questions.",
         "version": "1.0.0"
     },
-    "host": "YOUR_APP_SERVICE.azurewebsites.net",
+    "host": APP_SERVICE_URL.replace("https://", ""),
     "basePath": "/",
     "schemes": ["https"],
     "consumes": ["application/json"],

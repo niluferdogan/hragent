@@ -1,5 +1,5 @@
 """Check Dataverse table structure for leave requests."""
-import asyncio
+import asyncio, os
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -8,8 +8,10 @@ async def main():
     from azure.identity.aio import DefaultAzureCredential
     import httpx
 
+    dataverse_url = os.environ["DATAVERSE_URL"]  # e.g. https://<your-org>.crm.dynamics.com
+
     cred = DefaultAzureCredential()
-    token = await cred.get_token("https://YOUR_ORG.crm.dynamics.com/.default")
+    token = await cred.get_token(f"{dataverse_url}/.default")
 
     headers = {
         "Authorization": f"Bearer {token.token}",
@@ -17,7 +19,7 @@ async def main():
         "Accept": "application/json",
     }
 
-    base = "https://YOUR_ORG.crm.dynamics.com/api/data/v9.2"
+    base = f"{dataverse_url}/api/data/v9.2"
 
     async with httpx.AsyncClient() as client:
         # 1) Find all custom tables with "leave" in name
