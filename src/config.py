@@ -24,6 +24,9 @@ class Settings(BaseSettings):
 
     # Microsoft Dataverse (for leave management)
     dataverse_url: str = ""  # e.g. https://org.crm.dynamics.com
+    dataverse_client_id: str = ""   # Optional: App Registration client ID
+    dataverse_client_secret: str = ""  # Optional: App Registration client secret
+    dataverse_tenant_id: str = ""   # Optional: Azure AD tenant ID
 
     # Application
     log_level: str = "INFO"
